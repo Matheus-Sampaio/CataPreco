@@ -64,7 +64,7 @@ export async function DELETE(req: Request, { params }: Params) {
   if (!user) return NextResponse.json({ error: "não autenticado" }, { status: 401 });
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as {
-    resolution?: "bought" | "dismissed";
+    resolution?: "bought" | "dismissed" | "purge";
     paidCents?: number;
   };
 
@@ -74,6 +74,14 @@ export async function DELETE(req: Request, { params }: Params) {
   });
   if (!product) return NextResponse.json({ error: "não encontrado" }, { status: 404 });
 
+  // exclusão definitiva: some com TUDO (ofertas, pontos, checks, compras ligadas)
+  if (body.resolution === "purge") {
+    await prisma.$transaction([
+      prisma.purchase.deleteMany({ where: { productId: id } }),
+      prisma.product.delete({ where: { id } }), // listings/pontos/checks caem em cascade
+    ]);
+    return NextResponse.json({ ok: true, purged: true });
+  }
   if (body.resolution === "bought") {
     if (!body.paidCents || body.paidCents <= 0) {
       return NextResponse.json({ error: "informe quanto pagou" }, { status: 400 });

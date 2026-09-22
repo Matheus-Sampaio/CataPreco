@@ -26,6 +26,7 @@
 - Ordem: nativo → browser direto → proxy pool (se ligado e bloqueado) → Firecrawl (se configurado).
 - `CascadeFetchPort` escala pro browser em 403/429/**5xx**/botwall — identidade "curl" leva 503 transitório em vários sites.
 - `pending_review` SEM `pendingCandidates` = falha de fetch (não ambiguidade): o worker re-tenta a extração a cada 6h. Com candidatos = esperando o usuário no modal.
+- Remover produto: "arquivar" (bought/dismissed) preserva dados; **"purge"** apaga tudo (compras → produto em cascade). Antes do purge não existia exclusão dura — itens de teste ficavam pra sempre no banco.
 - `decide()`: candidato único vindo só de CSS genérico exige conf ≥ 0.6 (fontes estruturadas: conf/2).
 
 ## Specs flex (brand-flexible)

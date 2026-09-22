@@ -17,7 +17,7 @@ export function RemoveModal({
   onClose: () => void;
   onRemoved: () => void;
 }) {
-  const [step, setStep] = useState<"ask" | "paid">("ask");
+  const [step, setStep] = useState<"ask" | "paid" | "purge">("ask");
   const [paid, setPaid] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -43,22 +43,55 @@ export function RemoveModal({
         Você comprou <strong>{title}</strong>?
       </p>
       {step === "ask" && (
-        <div className="flex gap-2">
-          <Button
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <Button
+              disabled={saving}
+              onClick={async () => {
+                await remove({ resolution: "dismissed" });
+                toast("Produto removido");
+                onRemoved();
+                onClose();
+              }}
+              variant="ghost"
+            >
+              Desisti da compra
+            </Button>
+            <Button disabled={saving} onClick={() => setStep("paid")}>
+              Sim, comprei
+            </Button>
+          </div>
+          <button
+            className="text-xs text-[var(--danger)] underline underline-offset-2 hover:opacity-80"
+            onClick={() => setStep("purge")}
             disabled={saving}
-            onClick={async () => {
-              await remove({ resolution: "dismissed" });
-              toast("Produto removido");
-              onRemoved();
-              onClose();
-            }}
-            variant="ghost"
           >
-            Desisti da compra
-          </Button>
-          <Button disabled={saving} onClick={() => setStep("paid")}>
-            Sim, comprei
-          </Button>
+            excluir de vez (apaga histórico e ofertas)
+          </button>
+        </div>
+      )}
+      {step === "purge" && (
+        <div className="space-y-3">
+          <p className="text-sm text-[var(--danger)]">
+            Isso apaga o produto, todas as ofertas, todo o histórico de preços e eventuais
+            compras registradas dele. <strong>Não tem volta.</strong>
+          </p>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={() => setStep("ask")} disabled={saving}>
+              Voltar
+            </Button>
+            <Button
+              disabled={saving}
+              onClick={async () => {
+                await remove({ resolution: "purge" });
+                toast.success("Produto excluído definitivamente");
+                onRemoved();
+                onClose();
+              }}
+            >
+              {saving ? "Apagando…" : "Apagar tudo"}
+            </Button>
+          </div>
         </div>
       )}
       {step === "paid" && (
