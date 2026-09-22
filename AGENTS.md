@@ -26,7 +26,7 @@
 - Ordem: nativo → browser direto → proxy pool (se ligado e bloqueado) → Firecrawl (se configurado).
 - `CascadeFetchPort` escala pro browser em 403/429/**5xx**/botwall — identidade "curl" leva 503 transitório em vários sites.
 - `pending_review` SEM `pendingCandidates` = falha de fetch (não ambiguidade): o worker re-tenta a extração a cada 6h. Com candidatos = esperando o usuário no modal.
-- Remover produto: "arquivar" (bought/dismissed) preserva dados; **"purge"** apaga tudo (compras → produto em cascade). Antes do purge não existia exclusão dura — itens de teste ficavam pra sempre no banco.
+- Remover produto: "Não comprei" = **purge** (apaga TUDO: produto, listings, pontos, compras ligadas — irreversível); "Sim, comprei" = archived_bought (mantém economia registrada). Não existe mais "archived_dismissed" — usuário deleta esperando o dado sumir.
 - `decide()`: candidato único vindo só de CSS genérico exige conf ≥ 0.6 (fontes estruturadas: conf/2).
 
 ## Specs flex (brand-flexible)
@@ -34,7 +34,7 @@
 - `hasNegativeSpec(title, negatives)` vale TAMBÉM pra busca exata e pro agregado de preço: listing com termo negativo não entra mais nem no menor preço (ex.: "-mini" numa Bambu A1 ignora a A1 Mini).
 - Flex tem guarda de categoria: o 1º token do título do produto precisa existir no anúncio (evita "sanduicheira 750w" casar com "liquidificador 750w").
 - `refreshProductAggregates` ignora listings `isAlternative` e com spec negativa — o preço do produto reflete só o que o usuário quer; alternativas viram linha própria no gráfico (altSeries).
-- Editar specs/flexBrands via PATCH zera `lastFlexSearchAt` → flex re-roda no próximo tick.
+- Editar specs/flexBrands via PATCH: UI faz **debounce de ~3,5s** (várias edições viram um PATCH só); o PATCH zera `searchedAt`+`lastFlexSearchAt`, volta produto ativo pra `searching` (re-busca exata) e **remove listings que caem na spec negativa nova** (nunca a primária).
 
 ## Busca cross-marketplace
 - Fontes: ML, Amazon BR, KaBuM + **DDG** (`html.duckduckgo.com/html`), **Bing** (`bing.com/search`, redirect `/ck/a?u=a1<base64>`) e **SearXNG** (self-hosted no compose, `/search?format=json`, env `SEARXNG_URL` — vazio desliga) para lojas nicho (Terabyte, Pichau, 3D Prime, GTMax3D — VTEX/Shopify/Woo com JSON-LD limpo). Ads e páginas de busca (`lista.*`, `/busca`) são filtrados; `SearchHit.priceCents` pode ser null — a extração preenche no check.

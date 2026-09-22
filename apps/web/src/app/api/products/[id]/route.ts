@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@catapreco/db";
-import { computeSavings } from "@catapreco/core";
+import { computeSavings, hasNegativeSpec } from "@catapreco/core";
 import { getSessionUser } from "@/lib/auth";
 
 type Params = { params: Promise<{ id: string }> };
@@ -37,9 +37,27 @@ export async function PATCH(req: Request, { params }: Params) {
   if (!owned) return NextResponse.json({ error: "não encontrado" }, { status: 404 });
 
   const clean = (xs: string[]) => xs.map((t) => t.toLowerCase().trim()).filter((t) => t.length >= 2);
-  // specs mudaram → flex re-roda já no próximo tick em vez de esperar 6h
+  // specs mudaram → re-busca exata + flex (PATCHes chegam agrupados pelo debounce da UI)
   const specsTouched = body.specTokens !== undefined || body.negativeSpecs !== undefined
     || (body.flexBrands !== undefined && body.flexBrands !== owned.flexBrands);
+
+  // spec negativa nova → remove agora as listings já salvas que a batem
+  // (nunca a primária: a URL que o usuário colou fica, marcada com badge)
+  let removedListings = 0;
+  if (body.negativeSpecs !== undefined) {
+    const negs = clean(body.negativeSpecs);
+    if (negs.length > 0) {
+      const listed = await prisma.listing.findMany({
+        where: { productId: id, isPrimary: false },
+        select: { id: true, title: true },
+      });
+      const bad = listed.filter((l) => l.title && hasNegativeSpec(l.title, negs));
+      if (bad.length > 0) {
+        await prisma.listing.deleteMany({ where: { id: { in: bad.map((l) => l.id) } } });
+        removedListings = bad.length;
+      }
+    }
+  }
 
   const product = await prisma.product.update({
     where: { id },
@@ -52,10 +70,17 @@ export async function PATCH(req: Request, { params }: Params) {
       ...(body.flexBrands !== undefined ? { flexBrands: body.flexBrands } : {}),
       ...(body.specTokens !== undefined ? { specTokens: clean(body.specTokens) } : {}),
       ...(body.negativeSpecs !== undefined ? { negativeSpecs: clean(body.negativeSpecs) } : {}),
-      ...(specsTouched ? { lastFlexSearchAt: null } : {}),
+      ...(specsTouched
+        ? {
+            lastFlexSearchAt: null,
+            searchedAt: null,
+            // produto ativo volta pra "searching" pra re-rodar a busca exata já
+            ...(owned.status === "active" ? { status: "searching" } : {}),
+          }
+        : {}),
     },
   });
-  return NextResponse.json({ product });
+  return NextResponse.json({ product, removedListings });
 }
 
 /** Remove flow: "bought" (records savings) or "dismissed". */

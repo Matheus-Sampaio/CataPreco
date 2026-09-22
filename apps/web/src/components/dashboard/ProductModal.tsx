@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatBRL, hasNegativeSpec } from "@catapreco/core";
@@ -220,6 +220,9 @@ function FlexSection({ product }: { product: UiProduct }) {
   const [negatives, setNegatives] = useState<string[]>(product.negativeSpecs ?? []);
   const [newSpec, setNewSpec] = useState("");
   const [saving, setSaving] = useState(false);
+  // debounce: junta várias edições de spec num PATCH só (e uma re-busca só)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingRef = useRef<{ specs: string[]; negatives: string[] } | null>(null);
 
   async function save(next: { flexBrands?: boolean; specTokens?: string[]; negativeSpecs?: string[] }) {
     setSaving(true);
@@ -229,9 +232,15 @@ function FlexSection({ product }: { product: UiProduct }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(next),
       });
-      if (!res.ok) throw new Error("falha ao salvar");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "falha ao salvar");
+      const removed = (data as { removedListings?: number }).removedListings ?? 0;
       toast.success(
-        next.flexBrands ? "Alternativas ativadas — buscando nas próximas checagens" : "Atualizado",
+        removed > 0
+          ? `Atualizado — ${removed} oferta(s) removida(s) pela spec negativa`
+          : next.flexBrands
+            ? "Alternativas ativadas — buscando nas próximas checagens"
+            : "Specs salvas — re-buscando ofertas",
       );
     } catch (err) {
       toast.error((err as Error).message);
@@ -239,6 +248,33 @@ function FlexSection({ product }: { product: UiProduct }) {
       setSaving(false);
     }
   }
+
+  /** Agenda um save único ~3,5s após a última edição de specs. */
+  function scheduleSpecsSave(nextSpecs: string[], nextNegatives: string[]) {
+    pendingRef.current = { specs: nextSpecs, negatives: nextNegatives };
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      const p = pendingRef.current;
+      pendingRef.current = null;
+      if (p) void save({ specTokens: p.specs, negativeSpecs: p.negatives });
+    }, 3500);
+  }
+
+  // se o modal fechar com save pendente, dispara antes
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      const p = pendingRef.current;
+      if (p) {
+        void fetch(`/api/products/${product.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ specTokens: p.specs, negativeSpecs: p.negatives }),
+        });
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function addSpec(raw: string) {
     const t = raw.trim().toLowerCase();
@@ -248,12 +284,12 @@ function FlexSection({ product }: { product: UiProduct }) {
       if (n.length >= 2 && !negatives.includes(n)) {
         const next = [...negatives, n];
         setNegatives(next);
-        void save({ negativeSpecs: next });
+        scheduleSpecsSave(specs, next);
       }
     } else if (t.length >= 2 && !specs.includes(t)) {
       const next = [...specs, t];
       setSpecs(next);
-      void save({ specTokens: next });
+      scheduleSpecsSave(next, negatives);
     }
   }
 
@@ -289,7 +325,7 @@ function FlexSection({ product }: { product: UiProduct }) {
                   onClick={() => {
                     const next = specs.filter((x) => x !== s);
                     setSpecs(next);
-                    void save({ specTokens: next });
+                    scheduleSpecsSave(next, negatives);
                   }}
                   disabled={saving}
                   className="text-[var(--muted)] hover:text-[var(--danger)]"
@@ -310,7 +346,7 @@ function FlexSection({ product }: { product: UiProduct }) {
                   onClick={() => {
                     const next = negatives.filter((x) => x !== s);
                     setNegatives(next);
-                    void save({ negativeSpecs: next });
+                    scheduleSpecsSave(specs, next);
                   }}
                   disabled={saving}
                   className="hover:text-[var(--danger)]"
