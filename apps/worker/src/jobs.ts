@@ -292,24 +292,44 @@ export async function jobSearchFlex(deps: JobDeps, product: Product): Promise<vo
   }
   log(`flex ${product.id}: buscando spec [${specs.join(",")}]${negatives.length ? ` excluindo [${negatives.join(",")}]` : ""}`);
 
-  // query por spec apenas (sem marca)
-  const catKeywords = [product.category ?? ""].filter(Boolean);
-  const queryParts = [...catKeywords, ...specs.filter((s) => s !== (product.category ?? "")).slice(0, 4)];
-  const query = queryParts.join(" ");
-  if (query.length < 3) return;
+  // Query construída do TÍTULO (a categoria da IA é umbrella fraca tipo
+  // "eletroportátil" — não pesquisa nada). "liquidificador vidro" etc.
+  const titleTokens = normalizeName(product.title ?? "").split(" ").filter((t) => t.length > 1);
+  const baseToken = titleTokens[0] ?? "";
+  const specsQ = specs.slice(0, 4).join(" ");
+  const queries = [
+    [baseToken, specsQ].filter(Boolean).join(" "),
+    baseToken,
+  ].filter((q) => q.length >= 3);
 
   const channels = await db.notificationChannel.findMany({ where: { userId: product.userId } }).then((chs) =>
     chs.map((c) => ({ ...c, events: c.events as string[] })),
   );
 
+  // TODAS as fontes (marketplaces + web) — marcas de nicho moram fora do ML
+  const sources = [...SEARCH_SOURCES];
+  const searxngUrl = process.env.SEARXNG_URL?.trim();
+  if (searxngUrl) sources.push(makeSearxngSource(searxngUrl));
+
   let added = 0;
-  for (const source of SEARCH_SOURCES.slice(0, 1)) { // ML por ora (mais tolerante)
+  for (const source of sources) {
     try {
-      await deps.acquire?.(source.buildUrl(query));
-      const res = await deps.fetch.get(source.buildUrl(query.replace(/\s+/g, "-")));
-      if (res.status !== 200) continue;
-      const hits = filterMatchingHits(query, source.parse(res.html), 0.5);
-      for (const hit of hits.slice(0, 3)) {
+      let hits: ReturnType<typeof filterMatchingHits> = [];
+      for (const q of queries) {
+        await deps.acquire?.(source.buildUrl(q));
+        const res = await deps.fetch.get(source.buildUrl(q));
+        if (res.status !== 200) continue;
+        if (looksLikeBotWall(res.html)) {
+          log(`flex ${source.id}: bot wall — pulando`);
+          break;
+        }
+        const h = filterMatchingHits(q, source.parse(res.html), 0.5);
+        if (h.length > 0) {
+          hits = h;
+          break;
+        }
+      }
+      for (const hit of hits.slice(0, 4)) {
         const specResult = specMatch(hit.title, specs, 0.75, negatives);
         if (!specResult.ok) {
           log(`flex: rejeitado "${hit.title.slice(0, 50)}" — ${specResult.reasons[0]}`);

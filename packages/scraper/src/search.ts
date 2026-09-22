@@ -244,7 +244,10 @@ const SEARCH_PAGE_RE = /(^lista\.|\/busca\b|\/search\b|\/s\?)/i;
 function isProductLanding(url: string): boolean {
   try {
     const u = new URL(url);
+    const hay = `${u.hostname}${u.pathname}`;
     if (SEARCH_PAGE_RE.test(u.hostname) || SEARCH_PAGE_RE.test(u.pathname)) return false;
+    if (/\/\d{4}\/\d{1,2}\//.test(u.pathname)) return false; // "…/2026/04/…" = post datado
+    if (/\/(post|blog|artigo|news)\b/i.test(u.pathname)) return false;
     return u.pathname.length > 2; // "/" raiz nunca é produto
   } catch {
     return false;
