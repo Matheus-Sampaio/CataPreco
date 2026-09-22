@@ -582,8 +582,28 @@ export async function jobCheck(deps: JobDeps, product: Product & { listings: Lis
     // wild-swing guard: generic-source jumps vs previous reading are suspicious
     const guard = acceptPriceTransition(prevPrice ?? null, price, result.selected.source);
     if (!guard.accept) {
-      log(`listing ${listing.id}: swing recusado (${prevPrice} → ${price}) — ${guard.reason}`);
-      continue; // não grava leitura suspeita; próxima checagem tenta de novo
+      // Convergência: se o MESMO valor "novo" já foi visto numa checagem
+      // anterior recente, o preço da loja realmente mudou (ou a leitura
+      // antiga era lixo). Sem isso um valor errado inicial prende o
+      // listing pra sempre (ex.: 349,99 gravado → 1499,99 rejeitado 4ever).
+      const recent = await db.priceCheck.findMany({
+        where: { listingId: listing.id, ok: true },
+        orderBy: { ts: "desc" },
+        skip: 1, // pula a checagem que acabou de ser gravada
+        take: 2,
+        select: { candidates: true },
+      });
+      const seenBefore = recent.filter((c) =>
+        (((c.candidates as { valueCents?: number }[] | null) ?? []).some(
+          (cand) => typeof cand.valueCents === "number" && Math.abs(cand.valueCents - price) / price < 0.01,
+        )),
+      ).length;
+      if (seenBefore >= 1) {
+        log(`listing ${listing.id}: swing ${prevPrice} → ${price} mas valor já visto em checagem anterior — convergindo`);
+      } else {
+        log(`listing ${listing.id}: swing recusado (${prevPrice} → ${price}) — ${guard.reason}`);
+        continue; // não grava leitura suspeita; próxima checagem tenta de novo
+      }
     }
 
     const priceBrl = await toBrl(price, result.currency);
