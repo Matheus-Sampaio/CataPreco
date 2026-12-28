@@ -83,6 +83,10 @@ npm run dev:worker       # scheduler (SCRAPER_DISABLE_BROWSER=1 sem Chromium)
 npx tsx apps/worker/scripts/capture-fixture.ts "https://loja/produto" loja --browser
 ```
 
+### Local tracker smoke test
+
+From the repository root, run `node verification/run-smoke.mjs` with Docker Compose running. It starts the web app and a disposable PostgreSQL database and checks account registration, product creation, duplicate rejection, and the saved product list through the HTTP API. It uses synthetic data on an internal network and removes the test containers and database afterward. See the [verification guide](.cursor/skills/verify-catapreco/SKILL.md).
+
 ## 📊 Suporte a marketplaces
 
 | Site | Extração | Busca | Notas |

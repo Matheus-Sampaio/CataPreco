@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: smoke
+      POSTGRES_PASSWORD: smoke
+      POSTGRES_DB: smoke
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "smoke", "-d", "smoke"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  migrate:
+    build:
+      context: ..
+      dockerfile: apps/worker/Dockerfile.migrate
+    environment:
+      DATABASE_URL: postgresql://smoke:smoke@db:5432/smoke
+    depends_on:
+      db:
+        condition: service_healthy
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://smoke:smoke@db:5432/smoke
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  smoke:
+    image: node:22-bookworm-slim
+    volumes:
+      - ./tracker-smoke.mjs:/test/tracker-smoke.mjs:ro
+    command: ["node", "/test/tracker-smoke.mjs"]
+networks:
+  default:
+    internal: true
